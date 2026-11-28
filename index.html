@@ -2576,7 +2576,7 @@
          جلب بيانات السورة (خط QCF V4 للتجويد + النصوص من Quran.com API v4 + احتياطي AlQuran Cloud)
          ---------------------------------------------------------------------- */
       async function fetchQuranComMushafV4(surahNumber) {
-        const baseUrl = `${QURAN_COM_API}/verses/by_chapter/${surahNumber}?words=true&word_fields=code_v2,page_number,text_uthmani,audio_url&mushaf=19&per_page=50`;
+        const baseUrl = `${QURAN_COM_API}/verses/by_chapter/${surahNumber}?words=true&word_fields=code_v2,page_number,text_uthmani,location&mushaf=19&per_page=50`;
         const firstRes = await fetch(`${baseUrl}&page=1`);
         if (!firstRes.ok) return null;
         const firstJson = await firstRes.json();
@@ -2601,6 +2601,22 @@
         }
 
         return allVerses;
+      }
+
+      function buildWordAudioUrl(location, surahNumber, ayahNumber, fallbackPos) {
+        let ch = surahNumber;
+        let ay = ayahNumber;
+        let pos = fallbackPos;
+        if (location) {
+          const parts = String(location).split(':');
+          if (parts.length === 3) {
+            ch = parseInt(parts[0], 10) || ch;
+            ay = parseInt(parts[1], 10) || ay;
+            pos = parseInt(parts[2], 10) || pos;
+          }
+        }
+        if (!ch || !ay || !pos) return '';
+        return `https://audio.qurancdn.com/wbw/${String(ch).padStart(3, '0')}_${String(ay).padStart(3, '0')}_${String(pos).padStart(3, '0')}.mp3`;
       }
 
       let currentLoadToken = 0;
@@ -2686,13 +2702,16 @@
             const v4Words = Array.isArray(v4Verse?.words)
               ? v4Verse.words
                   .filter((w) => w.code_v2)
-                  .map((w) => ({
-                    codeV2: w.code_v2,
-                    pageNumber: w.page_number || v4Verse.page_number,
-                    textUthmani: w.text_uthmani || '',
-                    audioUrl: w.audio_url ? `https://audio.qurancdn.com/${w.audio_url.replace(/^\/+/, '')}` : '',
-                    isEnd: w.char_type_name === 'end'
-                  }))
+                  .map((w) => {
+                    const isWord = w.char_type_name === 'word';
+                    return {
+                      codeV2: w.code_v2,
+                      pageNumber: w.page_number || v4Verse.page_number,
+                      textUthmani: w.text_uthmani || '',
+                      audioUrl: isWord ? buildWordAudioUrl(w.location, surahNumber, ayah.numberInSurah, w.position) : '',
+                      isEnd: w.char_type_name === 'end'
+                    };
+                  })
               : null;
 
             // 2. النص العثماني النظيف (للنسخ والعلامات والوضع العادي)
