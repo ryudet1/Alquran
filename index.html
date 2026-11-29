@@ -234,6 +234,10 @@
       animation: quickBarIn 0.18s ease forwards;
     }
 
+    #surahListContainer {
+      contain: layout style;
+    }
+
     .theme-surface {
       background-color: var(--bg-surface);
       border-color: var(--border-color);
@@ -2003,27 +2007,67 @@
         return String(num).replace(/\d/g, (d) => arabicNums[Number(d)]);
       }
 
+      const ARABIC_NORM_WORD_MAP = {
+        ياايها: 'يا ايها',
+        الصلوه: 'الصلاه',
+        الزكوه: 'الزكاه',
+        الحيوه: 'الحياة',
+        الرحمان: 'الرحمن'
+      };
+      const ARABIC_NORM_WORD_RE = /\b(?:ياايها|الصلوه|الزكوه|الحيوه|الرحمان)\b/g;
+
       function normalizeArabic(text) {
-        return (text || '')
-          .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-          .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u08F0-\u08F2\u0640\u200F\u00A0]/g, '')
-          .replace(/[أإآٱ]/g, 'ا')
-          .replace(/ة/g, 'ه')
-          .replace(/[ىے]/g, 'ي')
-          .replace(/ؤ/g, 'و')
-          .replace(/ئ/g, 'ي')
-          .replace(/\s+/g, ' ')
-          .toLowerCase()
-          .trim();
+        const str = text || '';
+        if (!str) return '';
+        let out = '';
+        let prevSpace = true;
+        for (let i = 0; i < str.length; i++) {
+          const code = str.charCodeAt(i);
+          if (code === 0x20 || code === 0x09 || code === 0x0A || code === 0x0D) {
+            if (!prevSpace) { out += ' '; prevSpace = true; }
+            continue;
+          }
+          if (
+            code === 0x0640 || code === 0x200F || code === 0x00A0 ||
+            (code >= 0x0610 && code <= 0x061A) ||
+            (code >= 0x064B && code <= 0x065F) ||
+            code === 0x0670 ||
+            (code >= 0x06D6 && code <= 0x06ED) ||
+            (code >= 0x08F0 && code <= 0x08F2)
+          ) {
+            continue;
+          }
+          prevSpace = false;
+          if (code >= 0x0660 && code <= 0x0669) {
+            out += String(code - 0x0660);
+          } else if (code === 0x0623 || code === 0x0625 || code === 0x0622 || code === 0x0671) {
+            out += 'ا';
+          } else if (code === 0x0629) {
+            out += 'ه';
+          } else if (code === 0x0649 || code === 0x06D2 || code === 0x0626) {
+            out += 'ي';
+          } else if (code === 0x0624) {
+            out += 'و';
+          } else if (code >= 65 && code <= 90) {
+            out += String.fromCharCode(code + 32);
+          } else {
+            out += str[i];
+          }
+        }
+        return prevSpace && out.length > 0 ? out.slice(0, -1) : out;
       }
 
       function normalizeForAyahSearch(text) {
-        return normalizeArabic(text)
-          .replace(/\bياايها\b/g, 'يا ايها')
-          .replace(/\bالصلوه\b/g, 'الصلاه')
-          .replace(/\bالزكوه\b/g, 'الزكاه')
-          .replace(/\bالحيوه\b/g, 'الحياة')
-          .replace(/\bالرحمان\b/g, 'الرحمن');
+        let s = text || '';
+        if (s.includes('\u0626') || s.includes('\u0654')) {
+          s = s.replace(/\u064A[\u064B-\u065F\u06E1]*\u0640?\u0654|\u064A\u0626/g, '\u064A');
+        }
+        let norm = normalizeArabic(s);
+        if (norm.includes('\u0621')) {
+          norm = norm.replace(/([ا-ي])\u0621(?=[ا-ي])/g, '$1');
+        }
+        if (!norm || (!norm.includes('ياا') && !norm.includes('وه') && !norm.includes('مان'))) return norm;
+        return norm.replace(ARABIC_NORM_WORD_RE, (w) => ARABIC_NORM_WORD_MAP[w] || w);
       }
 
       function escapeHtml(str) {
@@ -2671,6 +2715,13 @@
       let ayahSearchPromiseHafs = null;
       let ayahSearchPromiseWarsh = null;
       let searchDebounceTimer = null;
+      let sidebarSearchSeq = 0;
+      let lastSidebarSearchKey = '';
+      const MAX_SEARCH_AYAH_RESULTS = 25;
+
+      function yieldToMainFrame() {
+        return new Promise((resolve) => setTimeout(resolve, 0));
+      }
 
       function getActiveAyahSearchIndex() {
         return state.riwayah === 'warsh' ? ayahSearchIndexWarsh : ayahSearchIndexHafs;
@@ -2686,20 +2737,21 @@
               const warshMap = await fetchWarshQuranDataset();
               if (!warshMap) throw new Error('warsh-index-failed');
               const items = [];
+              let processed = 0;
               for (let sNum = 1; sNum <= 114; sNum++) {
                 const list = warshMap.get(sNum) || [];
                 const surahObj = state.surahs.find((x) => x.number === sNum);
                 const sName = surahObj?.name || `سورة ${toArabicDigits(sNum)}`;
                 for (const a of list) {
-                  const normText = normalizeForAyahSearch(a.cleanText);
                   items.push({
                     surahNumber: sNum,
                     surahName: sName,
                     ayahNumber: a.ayahNumber,
                     text: a.cleanText,
-                    normText,
-                    spacelessNorm: normText.replace(/\s+/g, '')
+                    normText: normalizeForAyahSearch(a.cleanText),
+                    spacelessNorm: null
                   });
+                  if (++processed % 450 === 0) await yieldToMainFrame();
                 }
               }
               ayahSearchIndexWarsh = items;
@@ -2725,17 +2777,18 @@
             if (!Array.isArray(surahs)) throw new Error('invalid-index');
 
             const items = [];
+            let processed = 0;
             for (const s of surahs) {
               for (const a of (s.ayahs || [])) {
-                const normText = normalizeForAyahSearch(a.text);
                 items.push({
                   surahNumber: s.number,
                   surahName: s.name,
                   ayahNumber: a.numberInSurah,
                   text: a.text,
-                  normText,
-                  spacelessNorm: normText.replace(/\s+/g, '')
+                  normText: normalizeForAyahSearch(a.text),
+                  spacelessNorm: null
                 });
+                if (++processed % 450 === 0) await yieldToMainFrame();
               }
             }
             ayahSearchIndexHafs = items;
@@ -2751,19 +2804,54 @@
       }
 
       function highlightAyahSearchMatch(text, tokens) {
-        const clean = escapeHtml(text);
-        if (!tokens || tokens.length === 0) return clean;
-        const words = text.split(/\s+/);
-        const normTokens = tokens.filter((t) => t.length >= 2);
-        if (normTokens.length === 0) return clean;
+        const words = (text || '').trim().split(/\s+/);
+        const normTokens = (tokens || []).filter((t) => t.length >= 2);
+        if (normTokens.length === 0) {
+          return words.length > 26 ? `${escapeHtml(words.slice(0, 26).join(' '))} ...` : escapeHtml(text);
+        }
 
-        return words
-          .map((w) => {
-            const nw = normalizeForAyahSearch(w);
-            const hit = normTokens.some((t) => nw.includes(t) || t.includes(nw) && nw.length >= 3);
-            return hit ? `<mark class="bg-teal-500/25 text-inherit rounded px-0.5 font-bold">${escapeHtml(w)}</mark>` : escapeHtml(w);
-          })
-          .join(' ');
+        const normWords = new Array(words.length);
+        let firstHitIdx = -1;
+        for (let i = 0; i < words.length; i++) {
+          const nw = normalizeForAyahSearch(words[i]);
+          normWords[i] = nw;
+          if (firstHitIdx === -1 && nw) {
+            for (let ti = 0; ti < normTokens.length; ti++) {
+              const t = normTokens[ti];
+              if (nw.includes(t) || (nw.length >= 3 && t.includes(nw))) {
+                firstHitIdx = i;
+                break;
+              }
+            }
+          }
+        }
+
+        let start = 0;
+        let end = words.length;
+        if (words.length > 24) {
+          const anchor = firstHitIdx >= 0 ? firstHitIdx : 0;
+          start = Math.max(0, anchor - 7);
+          end = Math.min(words.length, start + 24);
+          if (end - start < 24) start = Math.max(0, end - 24);
+        }
+
+        const out = [];
+        if (start > 0) out.push('...');
+        for (let i = start; i < end; i++) {
+          const w = words[i];
+          const nw = normWords[i];
+          let hit = false;
+          for (let ti = 0; ti < normTokens.length; ti++) {
+            const t = normTokens[ti];
+            if (nw.includes(t) || (nw.length >= 3 && t.includes(nw))) {
+              hit = true;
+              break;
+            }
+          }
+          out.push(hit ? `<mark class="bg-teal-500/25 text-inherit rounded px-0.5 font-bold">${escapeHtml(w)}</mark>` : escapeHtml(w));
+        }
+        if (end < words.length) out.push('...');
+        return out.join(' ');
       }
 
       function buildSurahCardHtml(surah) {
@@ -2835,53 +2923,85 @@
         }
 
         const tokens = norm.split(' ').filter(Boolean);
-        const spaceless = norm.replace(/\s+/g, '');
         const exactMatches = [];
         const tokenMatches = [];
-        const spacelessMatches = [];
+        const singleToken = tokens.length === 1;
 
         for (let i = 0; i < idxData.length; i++) {
           const item = idxData[i];
           if (item.normText.includes(norm)) {
             exactMatches.push(item);
-          } else if (tokens.length > 1 && tokens.every((t) => item.normText.includes(t))) {
-            tokenMatches.push(item);
-          } else if (spaceless.length >= 4 && item.spacelessNorm.includes(spaceless)) {
-            spacelessMatches.push(item);
+          } else if (!singleToken) {
+            let allHit = true;
+            for (let t = 0; t < tokens.length; t++) {
+              if (!item.normText.includes(tokens[t])) {
+                allHit = false;
+                break;
+              }
+            }
+            if (allHit) tokenMatches.push(item);
           }
         }
 
-        const combined = exactMatches.concat(tokenMatches, spacelessMatches);
+        let combined = exactMatches.concat(tokenMatches);
+        if (combined.length < MAX_SEARCH_AYAH_RESULTS) {
+          const spaceless = norm.replace(/\s+/g, '');
+          if (spaceless.length >= 4) {
+            const spacelessMatches = [];
+            const seen = new Set(combined);
+            for (let i = 0; i < idxData.length; i++) {
+              const item = idxData[i];
+              if (seen.has(item)) continue;
+              if (item.spacelessNorm === null) {
+                item.spacelessNorm = item.normText.replace(/\s+/g, '');
+              }
+              if (item.spacelessNorm.includes(spaceless)) {
+                spacelessMatches.push(item);
+              }
+            }
+            combined = combined.concat(spacelessMatches);
+          }
+        }
+
         return {
-          items: combined.slice(0, 40),
+          items: combined.slice(0, MAX_SEARCH_AYAH_RESULTS),
           total: combined.length,
           tokens
         };
       }
 
       async function runSidebarSearch(rawValue) {
+        const mySeq = ++sidebarSearchSeq;
         const trimmed = (rawValue || '').trim();
         els.clearSurahSearchBtn?.classList.toggle('hidden', trimmed.length === 0);
 
         const normQuery = normalizeArabic(trimmed);
+        const hasIndex = Boolean(getActiveAyahSearchIndex());
+        const searchKey = `${state.riwayah}|${normQuery}|${hasIndex ? 1 : 0}`;
+        if (normQuery && searchKey === lastSidebarSearchKey) return;
+
         if (!normQuery) {
+          lastSidebarSearchKey = '';
           state.filteredSurahs = state.surahs;
           renderSurahList();
           return;
         }
 
-        // 1. مطابقة السور
-        const matchingSurahs = state.surahs.filter((s) =>
-          normalizeArabic(s.name).includes(normQuery) ||
-          s.englishName.toLowerCase().includes(normQuery) ||
-          String(s.number) === normQuery
-        );
+        // 1. مطابقة السور (مع تخزين الاسم المطبّع مرة واحدة فقط)
+        const matchingSurahs = state.surahs.filter((s) => {
+          if (s._normName === undefined) {
+            s._normName = normalizeArabic(s.name);
+            s._lowerEn = (s.englishName || '').toLowerCase();
+            s._numStr = String(s.number);
+          }
+          return s._normName.includes(normQuery) || s._lowerEn.includes(normQuery) || s._numStr === normQuery;
+        });
 
         // 2. التحقق من الحاجة لفهرس الآيات
         const isPureSurahNum = /^\d{1,3}$/.test(normQuery) && parseInt(normQuery, 10) <= 114;
         const shouldSearchAyahs = !isPureSurahNum && normQuery.length >= 2;
 
-        if (shouldSearchAyahs && !getActiveAyahSearchIndex()) {
+        if (shouldSearchAyahs && !hasIndex) {
           const surahSection = matchingSurahs.length > 0
             ? `<div class="px-1.5 py-1 text-[11px] font-extrabold theme-accent-text">السور المطابقة (${toArabicDigits(matchingSurahs.length)})</div>` +
               matchingSurahs.map(buildSurahCardHtml).join('')
@@ -2893,8 +3013,11 @@
             </div>
           `;
           await ensureAyahSearchIndex();
-          if (els.surahSearchInput.value.trim() !== trimmed) return;
+          if (mySeq !== sidebarSearchSeq || els.surahSearchInput.value.trim() !== trimmed) return;
         }
+
+        if (mySeq !== sidebarSearchSeq) return;
+        lastSidebarSearchKey = `${state.riwayah}|${normQuery}|${getActiveAyahSearchIndex() ? 1 : 0}`;
 
         const ayahResult = shouldSearchAyahs ? findMatchingAyahs(trimmed) : { items: [], total: 0, tokens: [] };
 
@@ -2922,7 +3045,7 @@
                 type="button"
                 data-search-surah="${item.surahNumber}"
                 data-search-ayah="${item.ayahNumber}"
-                class="w-full text-right p-3 rounded-xl theme-surface-alt border border-transparent hover:border-teal-500/50 transition space-y-1.5"
+                class="w-full text-right p-3 rounded-xl theme-surface-alt border border-transparent hover:border-teal-500/50 space-y-1.5"
               >
                 <div class="flex items-center justify-between gap-2 text-[11px] font-extrabold theme-accent-text">
                   <span>${escapeHtml(item.surahName)}</span>
@@ -3016,7 +3139,7 @@
               warshSurahCounts[sNo] = list.length;
             }
             warshDatasetMap = map;
-            if (state.riwayah === 'warsh' && state.surahs.length > 0) {
+            if (state.riwayah === 'warsh' && state.surahs.length > 0 && !(els.surahSearchInput && els.surahSearchInput.value.trim())) {
               renderSurahList();
             }
             return map;
@@ -5216,11 +5339,16 @@
         els.surahSearchInput.addEventListener('input', (e) => {
           const val = e.target.value;
           clearTimeout(searchDebounceTimer);
+          if (!val.trim()) {
+            runSidebarSearch('');
+            return;
+          }
           searchDebounceTimer = setTimeout(() => {
             runSidebarSearch(val);
-          }, 140);
+          }, 220);
         });
         els.clearSurahSearchBtn?.addEventListener('click', () => {
+          clearTimeout(searchDebounceTimer);
           els.surahSearchInput.value = '';
           runSidebarSearch('');
           els.surahSearchInput.focus();
