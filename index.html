@@ -865,7 +865,7 @@
           </svg>
           <input
             id="surahSearchInput"
-            type="search"
+            type="text"
             inputmode="search"
             enterkeyhint="search"
             autocomplete="off"
@@ -2064,13 +2064,16 @@
       const ARABIC_NORM_WORD_MAP = {
         ياايها: 'يا ايها',
         الصلوه: 'الصلاه',
+        صلوه: 'صلاه',
         الزكوه: 'الزكاه',
+        زكوه: 'زكاه',
         الحيوه: 'الحياة',
+        حيوه: 'حياة',
         الرحمان: 'الرحمن'
       };
-      const ARABIC_NORM_WORD_RE = /\b(?:ياايها|الصلوه|الزكوه|الحيوه|الرحمان)\b/g;
+      const ARABIC_NORM_WORD_RE = /(^|\s)(ياايها|الصلوه|صلوه|الزكوه|زكوه|الحيوه|حيوه|الرحمان)(?=\s|$)/g;
 
-      function normalizeArabic(text) {
+      function normalizeArabic(text, keepDaggerAsAlif = false) {
         const str = text || '';
         if (!str) return '';
         let out = '';
@@ -2081,11 +2084,20 @@
             if (!prevSpace) { out += ' '; prevSpace = true; }
             continue;
           }
+          if (code === 0x0670) {
+            if (keepDaggerAsAlif && out.length > 0) {
+              const lastChar = out[out.length - 1];
+              if (lastChar !== ' ' && lastChar !== 'ا' && lastChar !== 'و' && lastChar !== 'ي') {
+                out += 'ا';
+                prevSpace = false;
+              }
+            }
+            continue;
+          }
           if (
             code === 0x0640 || code === 0x200F || code === 0x00A0 ||
             (code >= 0x0610 && code <= 0x061A) ||
             (code >= 0x064B && code <= 0x065F) ||
-            code === 0x0670 ||
             (code >= 0x06D6 && code <= 0x06ED) ||
             (code >= 0x08F0 && code <= 0x08F2)
           ) {
@@ -2111,17 +2123,17 @@
         return prevSpace && out.length > 0 ? out.slice(0, -1) : out;
       }
 
-      function normalizeForAyahSearch(text) {
+      function normalizeForAyahSearch(text, keepDaggerAsAlif = false) {
         let s = text || '';
         if (s.includes('\u0626') || s.includes('\u0654')) {
           s = s.replace(/\u064A[\u064B-\u065F\u06E1]*\u0640?\u0654|\u064A\u0626/g, '\u064A');
         }
-        let norm = normalizeArabic(s);
+        let norm = normalizeArabic(s, keepDaggerAsAlif);
         if (norm.includes('\u0621')) {
           norm = norm.replace(/([ا-ي])\u0621(?=[ا-ي])/g, '$1');
         }
         if (!norm || (!norm.includes('ياا') && !norm.includes('وه') && !norm.includes('مان'))) return norm;
-        return norm.replace(ARABIC_NORM_WORD_RE, (w) => ARABIC_NORM_WORD_MAP[w] || w);
+        return norm.replace(ARABIC_NORM_WORD_RE, (_, sp, w) => sp + (ARABIC_NORM_WORD_MAP[w] || w));
       }
 
       function escapeHtml(str) {
@@ -2800,14 +2812,18 @@
                 const surahObj = state.surahs.find((x) => x.number === sNum);
                 const sName = surahObj?.name || `سورة ${toArabicDigits(sNum)}`;
                 for (const a of list) {
-                  const normText = normalizeForAyahSearch(a.cleanText);
+                  const normText = normalizeForAyahSearch(a.cleanText, false);
+                  const alifRaw = normalizeForAyahSearch(a.cleanText, true);
+                  const alifNormText = alifRaw !== normText ? alifRaw : null;
                   items.push({
                     surahNumber: sNum,
                     surahName: sName,
                     ayahNumber: a.ayahNumber,
                     text: a.cleanText,
                     normText,
-                    spacelessNorm: normText.replace(/\s+/g, '')
+                    alifNormText,
+                    noAlifNorm: normText.replace(/ا/g, ''),
+                    spacelessNorm: (alifNormText || normText).replace(/\s+/g, '')
                   });
                   if (++processed % 150 === 0) await yieldToMainFrame();
                 }
@@ -2838,14 +2854,18 @@
             let processed = 0;
             for (const s of surahs) {
               for (const a of (s.ayahs || [])) {
-                const normText = normalizeForAyahSearch(a.text);
+                const normText = normalizeForAyahSearch(a.text, false);
+                const alifRaw = normalizeForAyahSearch(a.text, true);
+                const alifNormText = alifRaw !== normText ? alifRaw : null;
                 items.push({
                   surahNumber: s.number,
                   surahName: s.name,
                   ayahNumber: a.numberInSurah,
                   text: a.text,
                   normText,
-                  spacelessNorm: normText.replace(/\s+/g, '')
+                  alifNormText,
+                  noAlifNorm: normText.replace(/ا/g, ''),
+                  spacelessNorm: (alifNormText || normText).replace(/\s+/g, '')
                 });
                 if (++processed % 150 === 0) await yieldToMainFrame();
               }
@@ -2868,21 +2888,32 @@
         if (normTokens.length === 0) {
           return words.length > 26 ? `${escapeHtml(words.slice(0, 26).join(' '))} ...` : escapeHtml(text);
         }
+        const noAlifTokens = normTokens.map((t) => t.replace(/ا/g, ''));
 
-        const normWords = new Array(words.length);
+        const wordHits = new Array(words.length);
         let firstHitIdx = -1;
         for (let i = 0; i < words.length; i++) {
-          const nw = normalizeForAyahSearch(words[i]);
-          normWords[i] = nw;
-          if (firstHitIdx === -1 && nw) {
+          const nw = normalizeForAyahSearch(words[i], false);
+          const aw = normalizeForAyahSearch(words[i], true);
+          const sw = nw.replace(/ا/g, '');
+          let hit = false;
+          if (nw) {
             for (let ti = 0; ti < normTokens.length; ti++) {
               const t = normTokens[ti];
-              if (nw.includes(t) || (nw.length >= 3 && t.includes(nw))) {
-                firstHitIdx = i;
+              const nt = noAlifTokens[ti];
+              if (
+                nw.includes(t) ||
+                aw.includes(t) ||
+                (nw.length >= 3 && (t.includes(nw) || t.includes(aw))) ||
+                (nt.length >= 3 && sw.includes(nt))
+              ) {
+                hit = true;
                 break;
               }
             }
           }
+          wordHits[i] = hit;
+          if (firstHitIdx === -1 && hit) firstHitIdx = i;
         }
 
         let start = 0;
@@ -2898,16 +2929,7 @@
         if (start > 0) out.push('...');
         for (let i = start; i < end; i++) {
           const w = words[i];
-          const nw = normWords[i];
-          let hit = false;
-          for (let ti = 0; ti < normTokens.length; ti++) {
-            const t = normTokens[ti];
-            if (nw.includes(t) || (nw.length >= 3 && t.includes(nw))) {
-              hit = true;
-              break;
-            }
-          }
-          out.push(hit ? `<mark class="bg-teal-500/25 text-inherit rounded px-0.5 font-bold">${escapeHtml(w)}</mark>` : escapeHtml(w));
+          out.push(wordHits[i] ? `<mark class="bg-teal-500/25 text-inherit rounded px-0.5 font-bold">${escapeHtml(w)}</mark>` : escapeHtml(w));
         }
         if (end < words.length) out.push('...');
         return out.join(' ');
@@ -3011,12 +3033,14 @@
 
         for (let i = 0; i < idxData.length; i++) {
           const item = idxData[i];
-          if (item.normText.includes(norm)) {
+          const hitExact = item.normText.includes(norm) || (item.alifNormText && item.alifNormText.includes(norm));
+          if (hitExact) {
             exactMatches.push(item);
           } else if (!singleToken) {
             let allHit = true;
             for (let t = 0; t < tokens.length; t++) {
-              if (!item.normText.includes(tokens[t])) {
+              const tok = tokens[t];
+              if (!item.normText.includes(tok) && !(item.alifNormText && item.alifNormText.includes(tok))) {
                 allHit = false;
                 break;
               }
@@ -3030,6 +3054,33 @@
         }
 
         let combined = exactMatches.concat(tokenMatches);
+        if (combined.length === 0) {
+          const noAlifQuery = norm.replace(/ا/g, '');
+          if (noAlifQuery.length >= 3) {
+            const noAlifTokens = noAlifQuery.split(' ').filter(Boolean);
+            for (let i = 0; i < idxData.length; i++) {
+              const item = idxData[i];
+              if (!item.noAlifNorm) continue;
+              let hit = item.noAlifNorm.includes(noAlifQuery);
+              if (!hit && noAlifTokens.length > 1) {
+                hit = true;
+                for (let t = 0; t < noAlifTokens.length; t++) {
+                  if (!item.noAlifNorm.includes(noAlifTokens[t])) {
+                    hit = false;
+                    break;
+                  }
+                }
+              }
+              if (hit) {
+                combined.push(item);
+                if (combined.length >= MAX_SEARCH_AYAH_RESULTS) {
+                  capped = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
         if (combined.length === 0) {
           const spaceless = norm.replace(/\s+/g, '');
           if (spaceless.length >= 5) {
@@ -5456,11 +5507,13 @@
         // الشريط الجانبي
         els.tabSurahsBtn.addEventListener('click', () => switchSidebarTab('surahs'));
         els.tabBookmarksBtn.addEventListener('click', () => switchSidebarTab('bookmarks'));
-        els.surahSearchInput.addEventListener('focus', () => {
-          setTimeout(() => ensureAyahSearchIndex(), 200);
-        });
-        els.surahSearchInput.addEventListener('input', (e) => {
-          const val = e.target.value;
+        let searchPollTimer = null;
+        let lastObservedSearchVal = els.surahSearchInput.value || '';
+
+        function handleLiveSearchInput(rawVal) {
+          const val = rawVal ?? els.surahSearchInput.value ?? '';
+          if (val === lastObservedSearchVal) return;
+          lastObservedSearchVal = val;
           isTypingInSearch = true;
           clearTimeout(searchDebounceTimer);
           if (!val.trim()) {
@@ -5471,7 +5524,34 @@
           searchDebounceTimer = setTimeout(() => {
             isTypingInSearch = false;
             runSidebarSearch(val);
-          }, 260);
+          }, 180);
+        }
+
+        els.surahSearchInput.addEventListener('focus', () => {
+          setTimeout(() => ensureAyahSearchIndex(), 200);
+          clearInterval(searchPollTimer);
+          lastObservedSearchVal = els.surahSearchInput.value || '';
+          searchPollTimer = setInterval(() => {
+            if (document.activeElement !== els.surahSearchInput) {
+              clearInterval(searchPollTimer);
+              searchPollTimer = null;
+              return;
+            }
+            handleLiveSearchInput(els.surahSearchInput.value);
+          }, 140);
+        });
+        els.surahSearchInput.addEventListener('blur', () => {
+          clearInterval(searchPollTimer);
+          searchPollTimer = null;
+        });
+        els.surahSearchInput.addEventListener('input', (e) => {
+          handleLiveSearchInput(e.target.value);
+        });
+        els.surahSearchInput.addEventListener('compositionupdate', () => {
+          setTimeout(() => handleLiveSearchInput(els.surahSearchInput.value), 0);
+        });
+        els.surahSearchInput.addEventListener('keyup', () => {
+          handleLiveSearchInput(els.surahSearchInput.value);
         });
         document.addEventListener('focusin', (e) => {
           const tag = e.target?.tagName;
@@ -5960,7 +6040,15 @@
 
         if (isHttp && 'serviceWorker' in navigator) {
           window.addEventListener('load', () => {
-            navigator.serviceWorker.register('./sw.js').catch(() => {});
+            if (window.Capacitor) {
+              navigator.serviceWorker.getRegistrations()
+                .then((regs) => regs.forEach((r) => r.unregister()))
+                .catch(() => {});
+            } else {
+              navigator.serviceWorker.register('./sw.js')
+                .then((reg) => reg.update?.())
+                .catch(() => {});
+            }
           });
         }
 
