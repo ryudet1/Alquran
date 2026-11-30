@@ -2618,13 +2618,111 @@
         closeModal(els.bookmarkModal);
       }
 
-      function updateLastRead(surahNumber, surahName, ayahNumberInSurah, showNotification = false) {
-        state.lastRead = { surahNumber, surahName, ayahNumberInSurah };
+      function updateLastRead(surahNumber, surahName, ayahNumberInSurah, showNotification = false, extraPos = null) {
+        const prevExtra = (state.lastRead && state.lastRead.surahNumber === surahNumber && state.lastRead.ayahNumberInSurah === ayahNumberInSurah)
+          ? {
+              scrollY: state.lastRead.scrollY,
+              anchorIndex: state.lastRead.anchorIndex,
+              offsetInEl: state.lastRead.offsetInEl,
+              viewMode: state.lastRead.viewMode
+            }
+          : {};
+        state.lastRead = {
+          surahNumber,
+          surahName,
+          ayahNumberInSurah,
+          ...(extraPos ? extraPos : prevExtra)
+        };
         localStorage.setItem(STORAGE_KEYS.LAST_READ, JSON.stringify(state.lastRead));
         renderLastReadCard();
         if (showNotification) {
           showToast(`تم تثبيت موضع التوقف: ${surahName} • آية ${toArabicDigits(ayahNumberInSurah)}`);
         }
+      }
+
+      let scrollRestoreToken = 0;
+      let userScrolledManually = false;
+
+      function captureViewportReadingPosition() {
+        if (!state.currentSurahMeta || !state.ayahs.length) return;
+        const headerH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--app-header-height') || '100', 10) || 100;
+        const probeY = headerH + 16;
+        const selector = state.viewMode === 'mushaf' ? '[data-mushaf-index]' : 'article[data-ayah-index]';
+        const items = els.ayahsContainer.querySelectorAll(selector);
+        let chosenEl = null;
+        for (let i = 0; i < items.length; i++) {
+          const rect = items[i].getBoundingClientRect();
+          if (rect.bottom > probeY) {
+            chosenEl = items[i];
+            break;
+          }
+        }
+        if (!chosenEl && items.length > 0) chosenEl = items[items.length - 1];
+        if (!chosenEl) return;
+
+        const idxAttr = state.viewMode === 'mushaf' ? 'data-mushaf-index' : 'data-ayah-index';
+        const anchorIndex = parseInt(chosenEl.getAttribute(idxAttr) || '0', 10);
+        const ayah = state.ayahs[anchorIndex];
+        if (!ayah) return;
+
+        const rect = chosenEl.getBoundingClientRect();
+        const offsetInEl = Math.round(probeY - rect.top);
+        const scrollY = Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0));
+
+        updateLastRead(
+          state.currentSurahMeta.number,
+          state.currentSurahMeta.name,
+          ayah.numberInSurah,
+          false,
+          { scrollY, anchorIndex, offsetInEl, viewMode: state.viewMode }
+        );
+      }
+
+      function applyExactScrollPos(savedPos) {
+        if (!savedPos) return;
+        const headerH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--app-header-height') || '100', 10) || 100;
+        const probeY = headerH + 16;
+        const anchorIdx = typeof savedPos.anchorIndex === 'number'
+          ? savedPos.anchorIndex
+          : Math.max(0, (savedPos.ayahNumberInSurah || 1) - 1);
+        const el = document.getElementById(`ayah-el-${anchorIdx}`);
+
+        let targetY = null;
+        if (el && savedPos.viewMode === state.viewMode && typeof savedPos.offsetInEl === 'number') {
+          const elTop = el.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+          targetY = Math.max(0, Math.round(elTop + savedPos.offsetInEl - probeY));
+        } else if (el) {
+          const elTop = el.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+          targetY = Math.max(0, Math.round(elTop - probeY));
+        } else if (typeof savedPos.scrollY === 'number') {
+          targetY = Math.max(0, savedPos.scrollY);
+        }
+
+        if (targetY !== null) {
+          window.scrollTo({ top: targetY, behavior: 'auto' });
+        }
+      }
+
+      function restoreSavedReadingPosition(savedPos) {
+        if (!savedPos) return;
+        const token = ++scrollRestoreToken;
+        userScrolledManually = false;
+        allowAutoSaveScrollPos = false;
+
+        requestAnimationFrame(() => {
+          if (token !== scrollRestoreToken || userScrolledManually) return;
+          applyExactScrollPos(savedPos);
+        });
+        setTimeout(() => {
+          if (token !== scrollRestoreToken || userScrolledManually) return;
+          applyExactScrollPos(savedPos);
+        }, 280);
+        setTimeout(() => {
+          if (token === scrollRestoreToken && !userScrolledManually) {
+            applyExactScrollPos(savedPos);
+          }
+          allowAutoSaveScrollPos = true;
+        }, 850);
       }
 
       function renderLastReadCard() {
@@ -3981,7 +4079,7 @@
       let currentLoadToken = 0;
 
       async function loadSurah(surahNumber, options = {}) {
-        const { targetAyahNumber = 1, autoPlay = false, scrollToTop = true, skipLastReadSave = false } = options;
+        const { targetAyahNumber = 1, autoPlay = false, scrollToTop = true, skipLastReadSave = false, restoreScrollPos = null } = options;
         if (surahNumber < 1 || surahNumber > 114) return;
 
         const loadToken = ++currentLoadToken;
@@ -4114,19 +4212,25 @@
             const targetIdx = Math.max(0, Math.min(state.ayahs.length - 1, targetAyahNumber - 1));
             state.activeAyahIndex = targetIdx;
             updatePlayerMeta();
-            highlightActiveAyah(targetAyahNumber > 1);
+            highlightActiveAyah(!restoreScrollPos && targetAyahNumber > 1);
             const firstAyah = state.ayahs[targetIdx];
             if (firstAyah) {
               updateLivePosition(firstAyah.page, firstAyah.juz, firstAyah.hizb, firstAyah.rub);
             }
 
-            if (!skipLastReadSave) {
-              updateLastRead(
-                state.currentSurahMeta.number,
-                state.currentSurahMeta.name,
-                state.ayahs[targetIdx].numberInSurah,
-                false
-              );
+            if (restoreScrollPos) {
+              restoreSavedReadingPosition(restoreScrollPos);
+            } else {
+              if (!skipLastReadSave) {
+                updateLastRead(
+                  state.currentSurahMeta.number,
+                  state.currentSurahMeta.name,
+                  state.ayahs[targetIdx].numberInSurah,
+                  false,
+                  { scrollY: 0, anchorIndex: targetIdx, offsetInEl: 0, viewMode: state.viewMode }
+                );
+              }
+              setTimeout(() => { allowAutoSaveScrollPos = true; }, 350);
             }
 
             if (autoPlay) playAyahByIndex(targetIdx);
@@ -4263,19 +4367,25 @@
           const targetIdx = Math.max(0, Math.min(state.ayahs.length - 1, targetAyahNumber - 1));
           state.activeAyahIndex = targetIdx;
           updatePlayerMeta();
-          highlightActiveAyah(targetAyahNumber > 1);
+          highlightActiveAyah(!restoreScrollPos && targetAyahNumber > 1);
           const firstAyah = state.ayahs[targetIdx];
           if (firstAyah) {
             updateLivePosition(firstAyah.page, firstAyah.juz, firstAyah.hizb, firstAyah.rub);
           }
 
-          if (!skipLastReadSave) {
-            updateLastRead(
-              state.currentSurahMeta.number,
-              state.currentSurahMeta.name,
-              state.ayahs[targetIdx].numberInSurah,
-              false
-            );
+          if (restoreScrollPos) {
+            restoreSavedReadingPosition(restoreScrollPos);
+          } else {
+            if (!skipLastReadSave) {
+              updateLastRead(
+                state.currentSurahMeta.number,
+                state.currentSurahMeta.name,
+                state.ayahs[targetIdx].numberInSurah,
+                false,
+                { scrollY: 0, anchorIndex: targetIdx, offsetInEl: 0, viewMode: state.viewMode }
+              );
+            }
+            setTimeout(() => { allowAutoSaveScrollPos = true; }, 350);
           }
 
           if (autoPlay) playAyahByIndex(targetIdx);
@@ -4448,17 +4558,12 @@
       }
 
       let positionObserver = null;
-      let scrollSaveTimer = null;
       let allowAutoSaveScrollPos = false;
       function setupPositionObserver() {
         if (positionObserver) {
           positionObserver.disconnect();
           positionObserver = null;
         }
-        clearTimeout(scrollSaveTimer);
-        allowAutoSaveScrollPos = false;
-        setTimeout(() => { allowAutoSaveScrollPos = true; }, 900);
-
         if (typeof IntersectionObserver === 'undefined') return;
 
         const targets = els.ayahsContainer.querySelectorAll('[data-pos-page]');
@@ -4477,15 +4582,6 @@
                 parseInt(el.getAttribute('data-pos-hizb'), 10),
                 parseInt(el.getAttribute('data-pos-rub'), 10)
               );
-              const posAyah = parseInt(el.getAttribute('data-pos-ayah') || '0', 10);
-              if (allowAutoSaveScrollPos && posAyah > 0 && state.currentSurahMeta) {
-                clearTimeout(scrollSaveTimer);
-                scrollSaveTimer = setTimeout(() => {
-                  if (state.currentSurahMeta) {
-                    updateLastRead(state.currentSurahMeta.number, state.currentSurahMeta.name, posAyah, false);
-                  }
-                }, 450);
-              }
             }
           },
           { rootMargin: '-120px 0px -55% 0px', threshold: 0.01 }
@@ -5613,7 +5709,11 @@
         els.lastReadBtn.addEventListener('click', () => {
           if (!state.lastRead) return;
           closeSidebar();
-          loadSurah(state.lastRead.surahNumber, { targetAyahNumber: state.lastRead.ayahNumberInSurah, scrollToTop: false });
+          loadSurah(state.lastRead.surahNumber, {
+            targetAyahNumber: state.lastRead.ayahNumberInSurah,
+            scrollToTop: false,
+            restoreScrollPos: state.lastRead
+          });
         });
 
         // أزرار السورة وشريط وضع المصحف
@@ -6132,11 +6232,38 @@
         setupPWA();
 
         fetchSurahList();
-        // أول مرة يفتح فيها التطبيق يبدأ من سورة الفاتحة (١:١)، وبعدها يحفظ تلقائياً آخر سورة وآية وصل إليها
-        const hasSavedPos = Boolean(state.lastRead?.surahNumber);
-        const initialSurah = hasSavedPos ? state.lastRead.surahNumber : 1;
-        const initialAyah = hasSavedPos ? (state.lastRead.ayahNumberInSurah || 1) : 1;
-        loadSurah(initialSurah, { targetAyahNumber: initialAyah, scrollToTop: initialAyah <= 1 });
+        // أول مرة يفتح فيها التطبيق يبدأ من سورة الفاتحة (١:١)، وبعدها يحفظ ويرجع تلقائياً لنفس موضع الشاشة الذي توقف عنده القارئ
+        const savedLastRead = state.lastRead;
+        const hasSavedPos = Boolean(savedLastRead?.surahNumber);
+        const initialSurah = hasSavedPos ? savedLastRead.surahNumber : 1;
+        const initialAyah = hasSavedPos ? (savedLastRead.ayahNumberInSurah || 1) : 1;
+
+        let scrollPersistTimer = null;
+        window.addEventListener('scroll', () => {
+          if (!allowAutoSaveScrollPos || !state.currentSurahMeta) return;
+          userScrolledManually = true;
+          clearTimeout(scrollPersistTimer);
+          scrollPersistTimer = setTimeout(() => {
+            captureViewportReadingPosition();
+          }, 260);
+        }, { passive: true });
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden' && allowAutoSaveScrollPos) {
+            captureViewportReadingPosition();
+          }
+        });
+        window.addEventListener('pagehide', () => {
+          if (allowAutoSaveScrollPos) {
+            captureViewportReadingPosition();
+          }
+        });
+
+        loadSurah(initialSurah, {
+          targetAyahNumber: initialAyah,
+          scrollToTop: !hasSavedPos || ((savedLastRead?.scrollY || 0) <= 0 && initialAyah <= 1),
+          restoreScrollPos: hasSavedPos ? savedLastRead : null
+        });
       }
 
       init();
