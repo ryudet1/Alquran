@@ -2773,7 +2773,6 @@
       let sidebarSearchSeq = 0;
       let lastSidebarSearchKey = '';
       let isTypingInSearch = false;
-      let isComposingSearch = false;
       const MAX_SEARCH_AYAH_RESULTS = 25;
       const MAX_SCAN_TOTAL_HITS = 60;
 
@@ -4398,11 +4397,17 @@
       }
 
       let positionObserver = null;
+      let scrollSaveTimer = null;
+      let allowAutoSaveScrollPos = false;
       function setupPositionObserver() {
         if (positionObserver) {
           positionObserver.disconnect();
           positionObserver = null;
         }
+        clearTimeout(scrollSaveTimer);
+        allowAutoSaveScrollPos = false;
+        setTimeout(() => { allowAutoSaveScrollPos = true; }, 900);
+
         if (typeof IntersectionObserver === 'undefined') return;
 
         const targets = els.ayahsContainer.querySelectorAll('[data-pos-page]');
@@ -4421,6 +4426,15 @@
                 parseInt(el.getAttribute('data-pos-hizb'), 10),
                 parseInt(el.getAttribute('data-pos-rub'), 10)
               );
+              const posAyah = parseInt(el.getAttribute('data-pos-ayah') || '0', 10);
+              if (allowAutoSaveScrollPos && posAyah > 0 && state.currentSurahMeta) {
+                clearTimeout(scrollSaveTimer);
+                scrollSaveTimer = setTimeout(() => {
+                  if (state.currentSurahMeta) {
+                    updateLastRead(state.currentSurahMeta.number, state.currentSurahMeta.name, posAyah, false);
+                  }
+                }, 450);
+              }
             }
           },
           { rootMargin: '-120px 0px -55% 0px', threshold: 0.01 }
@@ -4540,7 +4554,7 @@
             }
 
             return pageDivider + `
-              <article id="ayah-el-${idx}" data-ayah-index="${idx}" data-pos-page="${ayah.page}" data-pos-juz="${ayah.juz}" data-pos-hizb="${ayah.hizb}" data-pos-rub="${ayah.rub}" ${cardStyle} class="ayah-interactive ayah-card-cv rounded-2xl theme-surface border p-4 sm:p-6 shadow-sm cursor-pointer ${bm ? 'ayah-card-marked' : ''}">
+              <article id="ayah-el-${idx}" data-ayah-index="${idx}" data-pos-ayah="${ayah.numberInSurah}" data-pos-page="${ayah.page}" data-pos-juz="${ayah.juz}" data-pos-hizb="${ayah.hizb}" data-pos-rub="${ayah.rub}" ${cardStyle} class="ayah-interactive ayah-card-cv rounded-2xl theme-surface border p-4 sm:p-6 shadow-sm cursor-pointer ${bm ? 'ayah-card-marked' : ''}">
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b theme-border">
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="px-2.5 py-1 rounded-lg theme-accent-soft text-xs font-bold">
@@ -4695,6 +4709,7 @@
               class="mushaf-page-card rounded-2xl theme-surface border-2 p-4 sm:p-7 md:p-9 shadow-sm"
               style="border-color: var(--mushaf-border);"
               data-pos-page="${pageGroup.page}"
+              data-pos-ayah="${firstItem?.numberInSurah || 1}"
               data-pos-juz="${firstItem?.juz || 1}"
               data-pos-hizb="${firstItem?.hizb || 1}"
               data-pos-rub="${firstItem?.rub || 1}"
@@ -5444,18 +5459,6 @@
         els.surahSearchInput.addEventListener('focus', () => {
           setTimeout(() => ensureAyahSearchIndex(), 200);
         });
-        els.surahSearchInput.addEventListener('compositionstart', () => {
-          isComposingSearch = true;
-        });
-        els.surahSearchInput.addEventListener('compositionend', (e) => {
-          isComposingSearch = false;
-          const val = e.target.value;
-          clearTimeout(searchDebounceTimer);
-          searchDebounceTimer = setTimeout(() => {
-            isTypingInSearch = false;
-            runSidebarSearch(val);
-          }, 260);
-        });
         els.surahSearchInput.addEventListener('input', (e) => {
           const val = e.target.value;
           isTypingInSearch = true;
@@ -5465,11 +5468,10 @@
             runSidebarSearch('');
             return;
           }
-          if (isComposingSearch) return;
           searchDebounceTimer = setTimeout(() => {
             isTypingInSearch = false;
             runSidebarSearch(val);
-          }, 300);
+          }, 260);
         });
         document.addEventListener('focusin', (e) => {
           const tag = e.target?.tagName;
@@ -6042,8 +6044,11 @@
         setupPWA();
 
         fetchSurahList();
-        // يبدأ التطبيق دائماً من سورة الفاتحة (١:١) مع الحفاظ على بطاقة متابعة آخر قراءة في الشريط الجانبي
-        loadSurah(1, { targetAyahNumber: 1, scrollToTop: true, skipLastReadSave: true });
+        // أول مرة يفتح فيها التطبيق يبدأ من سورة الفاتحة (١:١)، وبعدها يحفظ تلقائياً آخر سورة وآية وصل إليها
+        const hasSavedPos = Boolean(state.lastRead?.surahNumber);
+        const initialSurah = hasSavedPos ? state.lastRead.surahNumber : 1;
+        const initialAyah = hasSavedPos ? (state.lastRead.ayahNumberInSurah || 1) : 1;
+        loadSurah(initialSurah, { targetAyahNumber: initialAyah, scrollToTop: initialAyah <= 1 });
       }
 
       init();
