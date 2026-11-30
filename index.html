@@ -587,6 +587,25 @@
       padding-inline-start: 0.14em;
     }
 
+    .warsh-taqleel-ya {
+      position: relative;
+    }
+    .warsh-taqleel-ya::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: 0.16em;
+      width: 0.14em;
+      height: 0.14em;
+      border-radius: 50%;
+      background-color: currentColor;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+    .warsh-taqleel-ya-end::after {
+      bottom: 0.02em;
+    }
+
     .surah-banner-pattern {
       background-image: radial-gradient(var(--accent) 0.75px, transparent 0.75px);
       background-size: 18px 18px;
@@ -637,21 +656,6 @@
     .tj-qalqalah { color: var(--tj-swatch-qalqala); }       /* قلقلة */
     .tj-tafkhim { color: var(--tj-swatch-tafkhim); }        /* تفخيم */
     .tj-silent { color: var(--tj-swatch-edgham); }          /* إدغام وما لا يُلفظ */
-
-    /* تلوين علامة التنوين فقط (ً / ٌ / ٍ / ۢ) دون صبغ الحرف نفسه (مثل ةً، ضًا، تٍ، مٌ) */
-    .tj-rule.tj-tanwin-mark {
-      --tj-base-c: var(--text-primary);
-      --tj-mark-c: var(--tj-swatch-ekhfa);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-    }
-    .tj-rule.tj-tanwin-mark.tj-tanwin-silent { --tj-mark-c: var(--tj-swatch-edgham); }
-    .tj-rule.tj-tanwin-mark.tj-tanwin-tafkhim { --tj-base-c: var(--tj-swatch-tafkhim); }
-    .tj-tanwin-top { background-image: linear-gradient(to bottom, var(--tj-mark-c) 0%, var(--tj-mark-c) 31%, var(--tj-base-c) 33%, var(--tj-base-c) 100%); }
-    .tj-tanwin-tall { background-image: linear-gradient(to bottom, var(--tj-mark-c) 0%, var(--tj-mark-c) 20%, var(--tj-base-c) 22%, var(--tj-base-c) 100%); }
-    .tj-tanwin-bot { background-image: linear-gradient(to bottom, var(--tj-base-c) 0%, var(--tj-base-c) 67%, var(--tj-mark-c) 69%, var(--tj-mark-c) 100%); }
-    .tj-tanwin-deep { background-image: linear-gradient(to bottom, var(--tj-base-c) 0%, var(--tj-base-c) 76%, var(--tj-mark-c) 78%, var(--tj-mark-c) 100%); }
   </style>
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-teal-500/20">
@@ -3336,8 +3340,9 @@
           // إصلاح تداخل الهمزة فوق الياء الساكنة أو الممدودة (شَئْاٗ -> شَيۡـًٔا، خَطِيَٓٔتِى -> خَطِيٓـَٔتِى) وتحويل ي+ٔ إلى ئ (سَيِّئَةً، مِاْئَةَ)
           .replace(/(\u064A[\u0652\u0653])\u0654/g, '$1\u0640\u0654')
           .replace(/\u064A\u0654/g, '\u0626')
-          // نقل تنوين الفتح KFGQPC (اٗ) ليوضع على الحرف السابق للألف مثل رسم مصحف المدينة (ً + ا) مع ترك ٔا كما هي
+          // نقل تنوين الفتح KFGQPC (اٗ / ىٗ / ىً) ليوضع على الحرف السابق للألف/الألف المقصورة مثل رسم مصحف المدينة (ً + ا / ً + ى)
           .replace(/([\u0621-\u0626\u0628-\u064A]\u0651?)\u0627\u0657/g, '$1\u064B\u0627')
+          .replace(/([\u0621-\u0626\u0628-\u064A]\u0651?)\u0649[\u064B\u0657]/g, '$1\u064B\u0649')
           // في خط UthmanicHafs1Ver18، السكون U+0652 على الحروف الصامتة (اْ / وْ / يْ) يرسم الصفر المستدير بدون دائرة منقطة (بخلاف U+06DF الذي يرسم ◌)
           .replace(/(^|\s)ا\u06DF/g, '$1ا')
           .replace(/([\u0627\u0648\u064A])\u0652?\u06DF/g, '$1__SILENT_SUKUN__')
@@ -3572,6 +3577,13 @@
         return m ? m.join('') : '';
       }
 
+      const WARSH_NAQL_ALIF_BADAL_ROOT_RE = /^(?:خر|ي[ةته]|يت[نك]|من|صال|فل|ثمين|زف|فاق|ن$|باء|ثار|لاف|مر|كل|ناء|دم|له[ةه])/;
+
+      function getWarshLastVowel(marks) {
+        const mv = String(marks || '').match(/[\u064E\u064F\u0650\u064B\u064C\u064D]/g);
+        return mv ? mv[mv.length - 1] : '';
+      }
+
       function isWarshNaqlAlifBadal(clusters, idx, isWaslFn) {
         if (idx < 2 || clusters[idx] !== 'ا') return false;
         const prev = clusters[idx - 1] || '';
@@ -3579,17 +3591,135 @@
         const pMarks = prev.slice(1);
         const next = clusters[idx + 1] || '';
         const nextMarks = next.slice(1);
-        if (pMarks.includes('\u064F')) {
-          return next[0] === 'و' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0652');
-        }
-        if (pMarks.includes('\u0650')) {
-          return next[0] === 'ي' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0652');
-        }
         if (!pMarks.includes('\u064E') || !next || nextMarks.includes('\u0651') || nextMarks.includes('\u06E1')) return false;
         const tailBases = clusters.slice(idx + 1).map((x) => (x[0] || '')).join('')
           .replace(/[^\u0621-\u064A]/g, '');
-        // الآخرة / الآخرين / الآيات / الآمنين / الآصال / الآفلين / الآثمين / الآزفة / الآفاق / الآن
-        return /^(?:خر|ي[ةت]|منين|صال|فلين|ثمين|زفة|فاق|ن$)/.test(tailBases);
+        return WARSH_NAQL_ALIF_BADAL_ROOT_RE.test(tailBases);
+      }
+
+      function isWarshNaqlWawOrYaBadal(clusters, idx, isWaslFn) {
+        if (idx < 3) return false;
+        const prev = clusters[idx - 1] || '';
+        if (prev[0] !== 'ا') return false;
+        const prevMarks = prev.slice(1);
+        const c = clusters[idx] || '';
+        const base = c[0] || '';
+        const marks = c.slice(1);
+        if (marks !== '') return false;
+        const prev2 = clusters[idx - 2] || '';
+        if (prev2[0] !== 'ل' || !isWaslFn(idx - 3)) return false;
+        const p2Marks = prev2.slice(1);
+        const nextMarks = (clusters[idx + 1] || '').slice(1);
+        if (nextMarks.includes('\u06E1') || nextMarks.includes('\u0651')) return false;
+        if (base === 'و' && (p2Marks.includes('\u064F') || prevMarks.includes('\u064F'))) return true;
+        if (base === 'ي' && (p2Marks.includes('\u0650') || prevMarks.includes('\u0650'))) return true;
+        return false;
+      }
+
+      function isWarshHamzaCarrier(base, marks) {
+        return (
+          base === 'ء' ||
+          base === 'أ' ||
+          base === 'إ' ||
+          base === 'ؤ' ||
+          base === 'ئ' ||
+          (base === '\u0640' && (marks.includes('\u0654') || marks.includes('\u0655')))
+        );
+      }
+
+      function isWarshBadalAt(clusters, idx, isWaslFn, ctx = {}) {
+        const c = clusters[idx] || '';
+        const base = c[0] || '';
+        const marks = c.slice(1);
+        const prev = idx > 0 ? clusters[idx - 1] : '';
+        const prevBase = prev[0] || '';
+        const prevMarks = prev.slice(1);
+        const prev2 = idx > 1 ? clusters[idx - 2] : '';
+        const prev2Base = prev2[0] || '';
+        const prev2Marks = prev2.slice(1);
+        const next = idx + 1 < clusters.length ? clusters[idx + 1] : '';
+        const nextMarks = next.slice(1);
+        const isWordEnd = !next;
+        const coreWord = ctx.coreWord || clusters.join('');
+
+        // استثناءات مد البدل المتفق عليها عند ورش (تُمد حركتين فقط):
+        // 1) إِسْرَائِيل 2) همزة بعد ساكن صحيح متصل (قُرْءَان / ظَمْـَٔان / مَسْـُٔولًا / مَذْءُومًا)
+        if (/^(?:و|ف|ل|ب)?إِسۡرَٰٓءِيل/.test(coreWord)) return false;
+        const isSaakinConsonantBeforeHamza =
+          idx >= 2 &&
+          prev2Marks.includes('\u06E1') &&
+          !'اوىءٱ'.includes(prev2Base);
+
+        // ألف البدل: (ءَا / ر۪ء۪ا / أَا / ـَٔا / آ) أو الألف الخنجرية الفردية أو (ٱلَآ...)
+        if (base === 'آ' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) {
+          return !(isWordEnd && ctx.nextWordBase === 'ٱ');
+        }
+        if (base === 'ا' && marks === '' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) {
+          // 1) همزة مفتوحة أو مقللة (ءَ / ء۪) متبوعة بألف (بما في ذلك ر۪ء۪ا، ر۪ء۪اهَا، مَـَٔابِ، بِـَٔايَٰتِ، ءَانَسْتُ)
+          if (
+            isWarshHamzaCarrier(prevBase, prevMarks) &&
+            prevBase !== 'ؤ' &&
+            (prevMarks.includes('\u064E') || prevMarks.includes('\u06EA')) &&
+            !isSaakinConsonantBeforeHamza &&
+            !(isWordEnd && ctx.nextWordBase === 'ٱ')
+          ) {
+            return true;
+          }
+          // 2) نقل حركة همزة الوصل بعد اللام التعريف (ٱلَآخِرَةِ / ٱلَآيَٰتِ...)
+          if (isWarshNaqlAlifBadal(clusters, idx, isWaslFn)) return true;
+        }
+        if (base === 'ا' && marks === '\u0670' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) {
+          return true;
+        }
+        // ألف البدل المنقولة بعد كلمة منتهية بفتحة (مثل مَنَ اٰمَنَ / إِنَ اٰتَاكُم)
+        if (
+          idx === 1 &&
+          base === 'ا' &&
+          (marks === '' || marks === '\u0670') &&
+          prev === 'ا' &&
+          ctx.hasPrevNaqlSource &&
+          getWarshLastVowel(ctx.prevWordLastMarks) === '\u064E' &&
+          !nextMarks.includes('\u06E1') &&
+          !nextMarks.includes('\u0651')
+        ) {
+          return true;
+        }
+
+        // واو البدل: (أُو / ءُو / ـُٔو / ؤُو / ءُۥ) أو المنقولة بالنقل (قَدُ ا۟وتِيتَ / ٱلۡاُولَىٰ)
+        if ((base === 'و' || base === '\u06E5') && (marks === '' || base === '\u06E5') && !nextMarks.includes('\u0651')) {
+          if (isWarshHamzaCarrier(prevBase, prevMarks) && prevMarks.includes('\u064F') && !isSaakinConsonantBeforeHamza) {
+            return true;
+          }
+          if (isWarshNaqlWawOrYaBadal(clusters, idx, isWaslFn)) return true;
+          if (
+            idx === 1 &&
+            base === 'و' &&
+            marks === '' &&
+            prev === 'ا' &&
+            ctx.hasPrevNaqlSource &&
+            getWarshLastVowel(ctx.prevWordLastMarks) === '\u064F'
+          ) {
+            return true;
+          }
+        }
+
+        // ياء البدل: (إِي / ءِي / ـِٔي / ئِي) أو المنقولة بالنقل (مِنَ اِيتَائِ / ٱلۡاِيمَٰنُ)
+        if (base === 'ي' && marks === '' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) {
+          if (isWarshHamzaCarrier(prevBase, prevMarks) && prevMarks.includes('\u0650') && !isSaakinConsonantBeforeHamza) {
+            return true;
+          }
+          if (isWarshNaqlWawOrYaBadal(clusters, idx, isWaslFn)) return true;
+          if (
+            idx === 1 &&
+            prev === 'ا' &&
+            ctx.hasPrevNaqlSource &&
+            getWarshLastVowel(ctx.prevWordLastMarks) === '\u0650'
+          ) {
+            return true;
+          }
+        }
+
+        return false;
       }
 
       function isWarshLinMahmuzAt(clusters, i) {
@@ -3605,9 +3735,24 @@
         return 'ءأإؤئ'.includes(nextBase) || next.includes('\u0654') || next.includes('\u0655');
       }
 
-      function hasWarshSpecificTajweedDiff(wordText, isWaslFn) {
+      function hasWarshSpecificTajweedDiff(wordText, isWaslFn, prevWordText = '', nextWordText = '') {
         const core = String(wordText || '').replace(/[\u06D6-\u06DC\u06E9]+$/g, '');
         const clusters = splitWordIntoClusters(core);
+        const prevCore = String(prevWordText || '').replace(/[\u06D6-\u06DC\u06E9]+$/g, '');
+        const prevClusters = prevCore ? splitWordIntoClusters(prevCore) : [];
+        const prevLast = prevClusters.length ? prevClusters[prevClusters.length - 1] : '';
+        const prevIsSymbol = !prevWordText || /^[۞۩]+$/.test(prevWordText.trim());
+        const prevEndsHamza = !prevIsSymbol && /(?:ء|أ|إ|ئ|ؤاْ?)[\u064E\u064F\u0650\u0651\u06D6-\u06ED]*$/.test(prevWordText) && !TANWIN_RE.test(prevLast.slice(1));
+        const prevWaqfLazim = Boolean(prevWordText) && prevWordText.includes('\u06D8');
+        const nextCore = String(nextWordText || '').replace(/[\u06D6-\u06DC\u06E9]+$/g, '');
+        const nextWordBase = nextCore ? splitWordIntoClusters(nextCore)[0]?.[0] || '' : '';
+        const badalCtx = {
+          coreWord: core,
+          hasPrevNaqlSource: !prevIsSymbol && Boolean(prevLast) && !prevEndsHamza && !prevWaqfLazim,
+          prevWordLastMarks: prevLast.slice(1),
+          nextWordBase
+        };
+
         for (let i = 0; i < clusters.length; i++) {
           const c = clusters[i] || '';
           const base = c[0] || '';
@@ -3617,17 +3762,15 @@
           const prevMarks = prev.slice(1);
           const next = i + 1 < clusters.length ? clusters[i + 1] : '';
           const nextBase = next[0] || '';
-          const nextMarks = next.slice(1);
-          // مد البدل واللين المهموز في ورش
-          if (base === 'ا' && marks === '' && (prevBase === 'ء' || prevBase === 'أ' || (prevBase === '\u0640' && prevMarks.includes('\u0654'))) && prevMarks.includes('\u064E') && !(prevBase === 'ء' && i === 2 && clusters[0]?.[0] === 'ر') && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) return true;
-          if (base === 'ا' && marks === '\u0670' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) return true;
-          if (base === 'و' && marks === '' && (prevBase === 'أ' || prevBase === 'ء') && prevMarks.includes('\u064F')) return true;
-          if (base === 'ي' && marks === '' && (prevBase === 'إ' || prevBase === 'ء') && prevMarks.includes('\u0650')) return true;
+          // علامات ورش الخاصة (تقليل، نقل، مد بدل، لين مهموز، تغليظ، ترقيق)
+          if (marks.includes('\u06EA')) return true;
+          if (i === 0 && base === 'ا' && /^[\u064E\u064F\u0650]?$/.test(marks)) return true;
+          if (isWarshBadalAt(clusters, i, isWaslFn, badalCtx)) return true;
           if (isWarshLinMahmuzAt(clusters, i)) return true;
           // تغليظ اللام الورشي بعد ص ط ظ
-          if (base === 'ل' && marks.includes('\u064E') && 'صطظ'.includes(prevBase) && (prevMarks.includes('\u064E') || prevMarks.includes('\u06E1')) && !(nextBase === 'ى' && i + 1 === clusters.length - 1)) return true;
+          if (base === 'ل' && marks.includes('\u064E') && 'صطظ'.includes(prevBase) && (prevMarks.includes('\u064E') || prevMarks.includes('\u06E1')) && !(nextBase === 'ى' && (i + 1 === clusters.length - 1 || next.includes('\u06EA') || next.includes('\u0670')))) return true;
           // ترقيق الراء الورشي (حين تختلف عن تفخيم حفص)
-          if (base === 'ر' && /[\u064E\u064F\u064B\u064C]/.test(marks) && !isWarshRaMufakhamah(clusters, i, isWaslFn)) return true;
+          if (base === 'ر' && (/[\u064E\u064F\u064B\u064C]/.test(marks) || marks.includes('\u06EA')) && !isWarshRaMufakhamah(clusters, i, isWaslFn)) return true;
         }
         return false;
       }
@@ -3676,7 +3819,7 @@
           if (prevDiffers && /^[بلرينمو]/.test(wNorm) && (TANWIN_RE.test(prevW.text) || /[نم][\u06E1\u0652]?$/.test(normalizeWordForQcfMatch(prevW.text)))) continue;
 
           const simpleWaslFn = (idx) => idx === 0 && /^[\u0671ا]/.test(wNorm);
-          if (hasWarshSpecificTajweedDiff(w.text, simpleWaslFn)) continue;
+          if (hasWarshSpecificTajweedDiff(w.text, simpleWaslFn, prevW?.text || '', nextW?.text || '')) continue;
 
           w.qcfWord = { codeV2: hw.codeV2, pageNumber: hw.pageNumber };
         }
@@ -3698,14 +3841,20 @@
         const next = idx + 1 < clusters.length ? clusters[idx + 1] : '';
         const nextBase = next[0] || '';
 
-        // الراء المكسورة أو المقللة/الممالة (المتبوعة بياء التقليل ى۪) مرققة دائماً في ورش
-        if (marks.includes('\u0650') || marks.includes('\u064D')) return false;
-        if (nextBase === 'ى' && next.includes('\u06EA')) return false;
+        // الراء المكسورة أو المقللة/الممالة (بما فيها ر۪ء۪ا، قَر۪ارٍ، ٱلَابۡر۪ارِ، أُخۡر۪ىٰ، ٱلۡكُبۡرَى) مرققة دائماً في ورش
+        if (marks.includes('\u0650') || marks.includes('\u064D') || marks.includes('\u06EA')) return false;
+        if (nextBase === 'ى' && (next.includes('\u06EA') || next.includes('\u0670') || idx + 1 === clusters.length - 1)) return false;
+
+        const isPrefixKasraAt = (k) => {
+          if (k === 1 && 'بل'.includes(clusters[0]?.[0] || '')) return true;
+          if (k === 2 && 'وأف'.includes(clusters[0]?.[0] || '') && 'بل'.includes(clusters[1]?.[0] || '')) return true;
+          return false;
+        };
 
         // الراء الساكنة: ترقق بعد كسر أصلي ما لم يتبعها حرف استعلاء أو يسبقها همز وصل
         if (marks.includes('\u06E1') && !marks.includes('\u0651')) {
           if (idx >= 1 && isWaslFn(idx - 1)) return true;
-          if (prevMarks.includes('\u0650') && !(idx === 1 && 'وبفكل'.includes(prevBase))) {
+          if (prevMarks.includes('\u0650') && !isPrefixKasraAt(idx)) {
             return TAFKHIM_LETTERS.has(nextBase);
           }
           return true;
@@ -3718,13 +3867,14 @@
         if (prevBase === 'ي' && (prevMarks === '' || prevMarks.includes('\u06E1'))) return false;
         if (prevBase === 'ى' && prev2Marks.includes('\u0650')) return false;
 
-        // 2) مسبوقة بكسر أصلي مباشر أو بحاجز ساكن مرقق غير استعلائي
+        // 2) مسبوقة بكسر أصلي مباشر أو بحاجز ساكن مرقق غير (ص ط ق)، أو كلمة بِشَرَرٍ
         const coreRaw = clusters.map((x) => x[0]).join('');
+        if (/^ب?شَرَرٍ/.test(clusters.join('')) || (coreRaw.includes('بشرر') && nextBase === 'ر' && (next.includes('\u0650') || next.includes('\u064D')))) return false;
         if (WARSH_RA_FOREIGN_RE.test(clusters.slice(0, idx + 3).join(''))) return true;
 
         const hasRootKasraBefore =
-          (prevMarks.includes('\u0650') && !(idx === 1 && 'وبفكل'.includes(prevBase))) ||
-          (!prevMarks.includes('\u0651') && !TAFKHIM_LETTERS.has(prevBase) && /[\u06E1]/.test(prevMarks) && prev2Marks.includes('\u0650') && !(idx === 2 && 'وبفكل'.includes(prev2Base)));
+          (prevMarks.includes('\u0650') && !isPrefixKasraAt(idx)) ||
+          (!prevMarks.includes('\u0651') && !'صطق'.includes(prevBase) && /[\u06E1]/.test(prevMarks) && prev2Marks.includes('\u0650') && !isPrefixKasraAt(idx - 1));
 
         if (hasRootKasraBefore) {
           // مستثنيات ورش التي تُفخم فيها الراء رغم الكسر (الاستعلاء البعدي أو تكرر الراء مفتوحة مثل ضِرَارًا / فِرَارًا / صِرَٰطَ)
@@ -3738,7 +3888,7 @@
         return true;
       }
 
-      function colorizeWarshWordHtml(wordText, nextWordFirstCluster, prevWordLastCluster, prevWordText = '') {
+      function colorizeWarshWordHtml(wordText, nextWordFirstCluster, prevWordLastCluster, prevWordText = '', applyColors = true) {
         if (/^[۞۩]+$/.test(wordText)) {
           return `<span class="theme-accent-text mx-0.5">${escapeHtml(wordText)}</span>`;
         }
@@ -3750,17 +3900,18 @@
         const isAyahEnd = !nextWordFirstCluster;
         const blocksCrossWord = isAyahEnd || waqfTail.includes('\u06D8');
         const isAllahWord = /^(?:[وبفكتل][\u064E\u0650]?|و[\u064E]?[تفل][\u064E\u0650]?)?(?:ٱ|ا)للَّه[َُِ]?$/.test(coreWord);
-        const prevEndsWithHamza = Boolean(prevWordText) && /(?:ء|ئ|ؤاْ?)[\u064B-\u065F\u06D6-\u06ED]*$/.test(prevWordText);
-        const prevBlockedByWaqfLazim = Boolean(prevWordText) && prevWordText.includes('\u06D8');
-        const hasPrevNaqlSource = Boolean(prevWordLastCluster) && !prevEndsWithHamza && !prevBlockedByWaqfLazim;
-        const prevCoreClusters = prevWordText ? splitWordIntoClusters(prevWordText.replace(/[\u06D6-\u06DC\u06E9]+$/g, '')) : [];
-        let prevEffLast = prevCoreClusters.length ? prevCoreClusters[prevCoreClusters.length - 1] : (prevWordLastCluster || '');
+        const prevIsSymbol = !prevWordText || /^[۞۩]+$/.test(prevWordText.trim());
+        const prevCoreClusters = !prevIsSymbol ? splitWordIntoClusters(prevWordText.replace(/[\u06D6-\u06DC\u06E9]+$/g, '')) : [];
+        let prevEffLast = prevCoreClusters.length ? prevCoreClusters[prevCoreClusters.length - 1] : (!prevIsSymbol ? (prevWordLastCluster || '') : '');
         if (prevCoreClusters.length >= 2 && (prevEffLast === 'ا' || prevEffLast === 'ى') && TANWIN_RE.test(prevCoreClusters[prevCoreClusters.length - 2])) {
           prevEffLast = prevCoreClusters[prevCoreClusters.length - 2];
         }
         const prevEffBase = prevEffLast[0] || '';
         const prevEffMarks = prevEffLast.slice(1);
         const prevEndedWithTanwin = TANWIN_RE.test(prevEffMarks);
+        const prevEndsWithHamza = !prevIsSymbol && /(?:ء|أ|إ|ئ|ؤاْ?)[\u064E\u064F\u0650\u0651\u06D6-\u06ED]*$/.test(prevWordText) && !prevEndedWithTanwin;
+        const prevBlockedByWaqfLazim = Boolean(prevWordText) && prevWordText.includes('\u06D8');
+        const hasPrevNaqlSource = !prevIsSymbol && Boolean(prevWordLastCluster) && !prevEndsWithHamza && !prevBlockedByWaqfLazim;
         const prevEndedWithNoonSakin = prevEffBase === 'ن' && !WARSH_VOWEL_RE.test(prevEffMarks) && !prevEffMarks.includes('\u0651') && SUKUN_ONLY_MARKS_RE.test(prevEffMarks);
         const prevEndedWithMeemSakin = prevEffBase === 'م' && !WARSH_VOWEL_RE.test(prevEffMarks) && !prevEffMarks.includes('\u0651') && SUKUN_ONLY_MARKS_RE.test(prevEffMarks);
         const lastVowelOf = (m) => {
@@ -3819,10 +3970,9 @@
             marks.includes('\u0653') &&
             ('اوى\u0670\u06E5\u06E6'.includes(base) || marks.includes('\u0670') || marks.includes('\u06E5') || marks.includes('\u06E6'))
           ) {
-            clusterOut = c.replace(/\u0653/g, '');
-            if (base === 'ى' && marks.includes('\u06EA')) {
-              clusterOut = clusterOut.replace(/\u0670/g, '');
-            }
+            clusterOut = (base === 'ى' && marks.includes('\u06EA') && !marks.includes('\u0670'))
+              ? c.replace(/\u0653/g, '\u0670')
+              : c.replace(/\u0653/g, '');
             marks = clusterOut.slice(1);
           }
           const prev = idx > 0 ? clusters[idx - 1] : '';
@@ -3844,7 +3994,13 @@
           const hasShadda = marks.includes('\u0651');
           const hasVowel = WARSH_VOWEL_RE.test(marks);
           const isSakinOrPlain = !hasVowel && !hasShadda && SUKUN_ONLY_MARKS_RE.test(marks);
-          const isTaghlizLam = base === 'ل' && marks.includes('\u064E') && 'صطظ'.includes(prevBase) && (prevMarks.includes('\u064E') || prevMarks.includes('\u06E1')) && !(nextBase === 'ى' && idx + 1 === clusters.length - 1);
+          const isDirectTaghlizTrigger = 'صطظ'.includes(prevBase) && (prevMarks.includes('\u064E') || prevMarks.includes('\u06E1'));
+          const isAlifBarrierTaghliz = prevBase === 'ا' && idx >= 2 && 'صطظ'.includes(prev2[0] || '') && prev2.slice(1).includes('\u064E');
+          const isTaghlizLam =
+            base === 'ل' &&
+            (marks.includes('\u064E') || marks.includes('\u064B')) &&
+            (isDirectTaghlizTrigger || isAlifBarrierTaghliz) &&
+            !(nextBase === 'ى' && nextInWord.includes('\u06EA'));
           const isTafkhimBase = TAFKHIM_LETTERS.has(base) || (base === 'ر' && isWarshRaMufakhamah(clusters, idx, isWaslClusterAt)) || isTaghlizLam;
 
           let rule = null;
@@ -3859,7 +4015,8 @@
               : { cls: 'tj-madd-strong', label: 'مد مشبع ٦ حركات (متصل / منفصل / صلة كبرى في ورش)' };
           }
           // 2. القلقلة (السماوي): ق ط ب ج د الساكنة سكوناً أصلياً أو الموقوف عليها في آخر الآية (عدا المدغم إدغاماً متجانساً مثل فَرَّطْتُّمْ / وَعَدتَّنَا)
-          else if (
+          if (
+            !rule &&
             !(base === 'ط' && nextBase === 'ت') &&
             !(base === 'د' && (nextBase === 'ت' || nextBase === 'ض' || nextBase === 'ظ')) &&
             !(base === 'ب' && marks === '' && nextBase === 'م' && nextMarks.includes('\u0651')) &&
@@ -3870,8 +4027,9 @@
           ) {
             rule = { cls: 'tj-qalqalah', label: 'قلقلة' };
           }
-          // 3. الإقلاب والغنة والإخفاء والإدغام بغنة (الأخضر - حركتان؛ وفي مصحف التجويد لورش يُرمّد الحرف المدغَم ويُخضّر الحرف المُدغَم فيه ذو الغنة)
-          else if (
+          // 3. الإقلاب والغنة والإخفاء والإدغام بغنة والإخفاء الشفوي (الأخضر - حركتان)
+          if (
+            !rule &&
             idx === 0 &&
             !prevBlockedByWaqfLazim &&
             (
@@ -3881,105 +4039,129 @@
           ) {
             rule = { cls: 'tj-ghunnah', label: base === 'م' && prevEndedWithMeemSakin ? 'إدغام شفوي (حركتان)' : 'إدغام بغنة (حركتان)' };
           }
-          else if (
-            ((marks.includes('\u06E2') || hasTanwin || (base === 'ن' && isSakinOrPlain)) && nextBase === 'ب')
-          ) {
-            rule = { cls: 'tj-ghunnah', label: 'إقلاب (حركتان)' };
-          } else if ((base === 'ن' || base === 'م') && hasShadda && !(idx === 0 && !prevWordLastCluster)) {
+          if (!rule && (base === 'ن' || base === 'م') && hasShadda && !(idx === 0 && !prevWordLastCluster)) {
             rule = { cls: 'tj-ghunnah', label: 'غنة (حركتان)' };
-          } else if ((hasTanwin || (base === 'ن' && isSakinOrPlain)) && nextBase) {
+          }
+          if (!rule && marks.includes('\u06E8')) {
+            rule = { cls: 'tj-ghunnah', label: 'إخفاء حقيقي' };
+          }
+          if (!rule && (marks.includes('\u06E2') || hasTanwin || (base === 'ن' && isSakinOrPlain)) && nextBase === 'ب') {
+            if (!hasTanwin || !isTafkhimBase) {
+              rule = { cls: 'tj-ghunnah', label: 'إقلاب (حركتان)' };
+            }
+          }
+          if (!rule && base === 'ن' && isSakinOrPlain && nextBase) {
             if (isWordEnd) {
               if (nextBase === 'ل' || nextBase === 'ر') {
                 rule = { cls: 'tj-silent', label: 'إدغام بلا غنة' };
               } else if ('ينمو'.includes(nextBase)) {
-                const fullOrShaddaIdgham = base === 'ن' || nextMarks.includes('\u0651') || nextBase === 'ن' || nextBase === 'م';
-                rule = fullOrShaddaIdgham
-                  ? { cls: 'tj-silent', label: 'إدغام بغنة (الحرف المدغم)' }
-                  : { cls: 'tj-ghunnah', label: 'إدغام بغنة' };
+                rule = { cls: 'tj-silent', label: 'إدغام بغنة (الحرف المدغم)' };
               } else if (IKHFA_LETTERS.has(nextBase)) {
                 rule = { cls: 'tj-ghunnah', label: 'إخفاء حقيقي' };
               }
             } else if (IKHFA_LETTERS.has(nextBase)) {
               rule = { cls: 'tj-ghunnah', label: 'إخفاء حقيقي' };
             }
-          } else if (base === 'م' && isSakinOrPlain && !nextInWord && (nextWordBase === 'ب' || nextWordBase === 'م')) {
+          }
+          if (!rule && hasTanwin && !isTafkhimBase && nextBase) {
+            if (isWordEnd) {
+              if (('يو'.includes(nextBase) && !nextMarks.includes('\u0651')) || IKHFA_LETTERS.has(nextBase)) {
+                rule = {
+                  cls: 'tj-ghunnah',
+                  label: IKHFA_LETTERS.has(nextBase) ? 'إخفاء حقيقي' : 'إدغام بغنة'
+                };
+              }
+            } else if (IKHFA_LETTERS.has(nextBase)) {
+              rule = { cls: 'tj-ghunnah', label: 'إخفاء حقيقي' };
+            }
+          }
+          if (!rule && base === 'م' && isSakinOrPlain && !nextInWord && (nextWordBase === 'ب' || nextWordBase === 'م')) {
             rule = nextWordBase === 'ب'
               ? { cls: 'tj-ghunnah', label: 'إخفاء شفوي' }
               : { cls: 'tj-silent', label: 'إدغام شفوي (الحرف المدغم)' };
           }
           // 4. المد 2 أو 4 أو 6 جوازاً (العارض للسكون ومد اللين ومد البدل في ورش)
-          else if (
-            (hasStoppedFinalConsonant && idx === clusters.length - 2 && (
-              (base === 'ي' && !hasVowel && !hasShadda && !marks.includes('\u06E1') && prevMarks.includes('\u0650')) ||
-              (base === 'و' && !hasVowel && !hasShadda && !marks.includes('\u06E1') && prevMarks.includes('\u064F')) ||
-              (base === 'ا' && marks === '' && prevMarks.includes('\u064E')) ||
-              ((base === 'ي' || base === 'و') && marks.includes('\u06E1') && !hasVowel && !hasShadda && prevMarks.includes('\u064E'))
-            )) ||
-            (base === 'ا' && marks === '' && (prevBase === 'ء' || prevBase === 'أ' || (prevBase === '\u0640' && prevMarks.includes('\u0654'))) && prevMarks.includes('\u064E') && !(prevBase === 'ء' && idx === 2 && clusters[0]?.[0] === 'ر') && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) ||
-            (base === 'ا' && marks === '\u0670' && !nextMarks.includes('\u06E1') && !nextMarks.includes('\u0651')) ||
-            (isWarshNaqlAlifBadal(clusters, idx, isWaslClusterAt)) ||
-            (base === 'و' && marks === '' && (prevBase === 'أ' || prevBase === 'ء') && prevMarks.includes('\u064F')) ||
-            (base === 'ي' && marks === '' && ((prevBase === 'إ' || prevBase === 'ء') && prevMarks.includes('\u0650') || (prevBase === 'ا' && prev2[0] === 'ل' && prev2.includes('\u0650')))) ||
-            (isWarshLinMahmuzAt(clusters, idx))
+          if (
+            !rule &&
+            (
+              (hasStoppedFinalConsonant && idx === clusters.length - 2 && (
+                (base === 'ي' && !hasVowel && !hasShadda && !marks.includes('\u06E1') && prevMarks.includes('\u0650')) ||
+                (base === 'و' && !hasVowel && !hasShadda && !marks.includes('\u06E1') && prevMarks.includes('\u064F')) ||
+                (base === 'ا' && marks === '' && prevMarks.includes('\u064E')) ||
+                ((base === 'ي' || base === 'و') && marks.includes('\u06E1') && !hasVowel && !hasShadda && prevMarks.includes('\u064E'))
+              )) ||
+              isWarshBadalAt(clusters, idx, isWaslClusterAt, {
+                coreWord,
+                hasPrevNaqlSource,
+                prevWordLastMarks: prevWordLastCluster ? prevWordLastCluster.slice(1) : '',
+                nextWordBase
+              }) ||
+              isWarshLinMahmuzAt(clusters, idx)
+            )
           ) {
             rule = { cls: 'tj-madd-permissible', label: hasStoppedFinalConsonant && idx === clusters.length - 2 ? 'مد ٢ أو ٤ أو ٦ جوازاً (عارض للسكون)' : isWarshLinMahmuzAt(clusters, idx) ? 'مد اللين المهموز في ورش (٤ أو ٦ حركات)' : 'مد بدل في ورش (٢ أو ٤ أو ٦ حركات)' };
           }
           // 5. الحروف الصامتة والتي لا تُنطق (الرمادي: همزة الوصل، ألف النقل بأول الكلمة مثل اَكَادُ/اَلِيمُۢ، اللام الشمسية عدا لفظ الجلالة، الواو في ٱلصَّلَوٰةَ وأخواتها، ألف النقل ٱلَارْضِ، الصفر المستدير اْ/وْ/يْ، إدغام المتماثلين والمتجانسين، وألف أَنَا وصلاً)
-          else if (
-            (isWaslClusterAt(idx) && !( !prevWordLastCluster && idx === 0 && base === 'ٱ' )) ||
-            // ألف النقل الصامتة في أول الكلمة وسط الآية (مثل ءَاتِيَةٌ اَكَادُ، عَذَابٌ اَلِيمُۢ، أَلَمَ اَقُل، بِقَبَسٍ اَوَ اَجِدُ، أُمَّةٍ اخۡرِجَتۡ) دون الهمزتين المسهلتين
-            (idx === 0 && base === 'ا' && /^[\u064E\u064F\u0650]?$/.test(marks) && hasPrevNaqlSource && !(coreWord === 'ان' && prevWordLastCluster.startsWith('ء'))) ||
-            // الواو الصامتة الحاملة للألف الخنجرية (ٱلصَّلَوٰةَ / ٱلزَّكَوٰةَ / ٱلۡحَيَوٰةَ / بِالۡغَدَوٰةِ / ٱلنَّجَوٰةِ / مَنَوٰةَ / ٱلرِّبَوٰاْ)
-            (base === 'و' && marks === '' && nextInWord.startsWith('\u0670') && (next2InWord[0] === 'ة' || next2InWord[0] === 'ا')) ||
-            // الصفر المستدير (اْ / وْ / يْ) والياء الصامتة بعد كسرة (أَفَإِيْن / مَلَإِيْهِ)
-            ((base === 'ا' || base === 'و' || base === 'ي') && marks.includes('\u0652')) ||
-            (base === 'ي' && marks.includes('\u06E1') && lastVowelOf(prevMarks) === '\u0650' && Boolean(nextInWord)) ||
-            // ألف واو الجماعة (عدا ألف التثنية دَعَوَا) وألف أَنَا وصلاً
-            (base === 'ا' && marks === '' && !nextInWord && prevBase === 'و' && !prevMarks.includes('\u064E')) ||
-            (base === 'ا' && marks === '' && !nextInWord && /^(?:و\u064E?|ف\u064E?)?(?:أ|ا)\u064E?ن\u064Eا$/.test(coreWord) && Boolean(nextWordBase)) ||
-            // ألف النقل في الـ (عدا مد البدل) أو الألف الزائدة بعد كسر/ضم وسط الكلمة
-            (idx > 0 && base === 'ا' && marks === '' && prevBase !== '\u0640' && !prevMarks.includes('\u0654') && (
-              lastVowelOf(prevMarks) === '\u064F' ||
-              lastVowelOf(prevMarks) === '\u0650' ||
-              (prevBase === 'ل' && idx >= 2 && isWaslClusterAt(idx - 2) && Boolean(nextInWord))
-            )) ||
-            // اللام الشمسية (بما في ذلك ٱللَّهُمَّ / ٱللَّعۡنَةَ / ٱلشَفَٰعَةُ مع استثناء لفظ الجلالة ٱللَّهُ وبقائها في الكلمات المحذوفة اللام الثانية مثل ٱلذِينَ)
-            (c === 'ل' && idx >= 1 && isWaslClusterAt(idx - 1) && nextInWord && !isAllahWord && (nextMarks.includes('\u0651') || (nextBase === 'ش' && !nextMarks.includes('\u06E1')))) ||
-            // إدغام المتماثلين والمتجانسين والمتقاربين (مثل نَخۡلُقكُّم / وَعَدتَّنَا / قُل رَّبِّ)
-            (marks === '' && !'اوىءٱنمل\u0670'.includes(base) && Boolean(nextBase) && nextMarks.includes('\u0651') && (base === nextBase || (base === 'ق' && nextBase === 'ك') || ('دتطذظثب'.includes(base) && 'دتطذظضثبم'.includes(nextBase)))) ||
-            (base === 'ل' && marks === '' && !(prevBase === 'ٱ' || prevBase === 'ا' || prevBase === 'ل') && Boolean(nextBase) && (nextBase === 'ل' || nextBase === 'ر') && nextMarks.includes('\u0651'))
+          if (
+            !rule &&
+            (
+              (isWaslClusterAt(idx) && !( !prevWordLastCluster && idx === 0 && base === 'ٱ' )) ||
+              // ألف النقل الصامتة في أول الكلمة وسط الآية (مثل ءَاتِيَةٌ اَكَادُ، عَذَابٌ اَلِيمُۢ، أَلَمَ اَقُل، بِقَبَسٍ اَوَ اَجِدُ، أُمَّةٍ اخۡرِجَتۡ) دون الهمزتين المسهلتين
+              (idx === 0 && base === 'ا' && /^[\u064E\u064F\u0650]?$/.test(marks) && hasPrevNaqlSource && !(coreWord === 'ان' && prevWordLastCluster.startsWith('ء'))) ||
+              // الواو الصامتة الحاملة للألف الخنجرية (ٱلصَّلَوٰةَ / ٱلزَّكَوٰةَ / ٱلۡحَيَوٰةَ / بِالۡغَدَوٰةِ / ٱلنَّجَوٰةِ / مَنَوٰةَ / ٱلرِّبَوٰاْ)
+              (base === 'و' && marks === '' && nextInWord.startsWith('\u0670') && (next2InWord[0] === 'ة' || next2InWord[0] === 'ا')) ||
+              // الصفر المستدير (اْ / وْ / يْ) والياء الصامتة بعد كسرة (أَفَإِيْن / مَلَإِيْهِ)
+              ((base === 'ا' || base === 'و' || base === 'ي') && marks.includes('\u0652')) ||
+              (base === 'ي' && marks.includes('\u06E1') && lastVowelOf(prevMarks) === '\u0650' && Boolean(nextInWord)) ||
+              // ألف واو الجماعة (عدا ألف التثنية دَعَوَا) وألف أَنَا وصلاً
+              (base === 'ا' && marks === '' && !nextInWord && prevBase === 'و' && !prevMarks.includes('\u064E')) ||
+              (base === 'ا' && marks === '' && !nextInWord && /^(?:و\u064E?|ف\u064E?)?(?:أ|ا)\u064E?ن\u064Eا$/.test(coreWord) && Boolean(nextWordBase)) ||
+              // ألف النقل في الـ (عدا مد البدل) أو الألف الزائدة بعد كسر/ضم وسط الكلمة
+              (idx > 0 && base === 'ا' && marks === '' && prevBase !== '\u0640' && !prevMarks.includes('\u0654') && (
+                lastVowelOf(prevMarks) === '\u064F' ||
+                lastVowelOf(prevMarks) === '\u0650' ||
+                (prevBase === 'ل' && idx >= 2 && isWaslClusterAt(idx - 2) && Boolean(nextInWord))
+              )) ||
+              // التقاء الساكنين: سقوط حرف المد في آخر الكلمة وصلاً عند مجيء همزة وصل بعده (مثل عَلَى ٱلنَّارِ / فِى ٱلۡأَرۡضِ / قَالُواْ ٱلۡحَمۡدُ)
+              (!blocksCrossWord && nextWordBase === 'ٱ' && (
+                (isWordEnd && (base === 'ا' || base === 'ى' || base === 'و' || base === 'ي') && (marks === '' || marks === '\u0670' || marks === '\u06EA' || marks === '\u06EA\u0670') && !prevMarks.includes('\u06E1') && !/^[و]?(?:لَ|مَ|فَمَ|بِمَ|كَمَ)?ا$/.test(coreWord.replace(/[\u064E\u064F\u0650]/g, ''))) ||
+                (!nextInWord && base === 'ا' && marks === '' && prevBase === 'و') ||
+                (nextInWord === 'ا\u0652' && base === 'و' && marks === '' && prevMarks.includes('\u064F'))
+              )) ||
+              // اللام الشمسية (بما في ذلك ٱللَّهُمَّ / ٱللَّعۡنَةَ / ٱلشَفَٰعَةُ مع استثناء لفظ الجلالة ٱللَّهُ وبقائها في الكلمات المحذوفة اللام الثانية مثل ٱلذِينَ)
+              (c === 'ل' && idx >= 1 && isWaslClusterAt(idx - 1) && nextInWord && !isAllahWord && (nextMarks.includes('\u0651') || (nextBase === 'ش' && !nextMarks.includes('\u06E1')))) ||
+              // إدغام المتماثلين والمتجانسين والمتقاربين (مثل نَخۡلُقكُّم / وَعَدتَّنَا / قُل رَّبِّ)
+              (marks === '' && !'اوىءٱنمل\u0670'.includes(base) && Boolean(nextBase) && nextMarks.includes('\u0651') && (base === nextBase || (base === 'ق' && nextBase === 'ك') || ('دتطذظثب'.includes(base) && 'دتطذظضثبم'.includes(nextBase)))) ||
+              (base === 'ل' && marks === '' && !(prevBase === 'ٱ' || prevBase === 'ا' || prevBase === 'ل') && Boolean(nextBase) && (nextBase === 'ل' || nextBase === 'ر') && nextMarks.includes('\u0651'))
+            )
           ) {
             rule = { cls: 'tj-silent', label: 'إدغام وما لا يُلفظ (همزة وصل / لام شمسية / صامت)' };
           }
           // 6. التفخيم (الأزرق الملكي): حروف الاستعلاء، الراء المفخمة لورش، وتغليظ اللام الورشي (مع حفظ لفظ الجلالة بدون صبغ كامل الكلمة بالأزرق)
-          else if (isTafkhimBase) {
+          if (!rule && isTafkhimBase) {
             rule = { cls: 'tj-tafkhim', label: isTaghlizLam ? 'تغليظ اللام (ورش)' : 'تفخيم' };
           }
-          // 7. المد حركتان (مد الصلة الصغرى ۥ / ۦ فقط دون صبغ الحرف الأساسي فوق الألف الخنجرية)
-          else if (base === '\u06E5' || base === '\u06E6' || marks.includes('\u06E5') || marks.includes('\u06E6')) {
+          // 7. المد حركتان (مد الصلة الصغرى ۥ / ۦ)
+          if (!rule && (base === '\u06E5' || base === '\u06E6' || marks.includes('\u06E5') || marks.includes('\u06E6'))) {
             rule = { cls: 'tj-madd-soft', label: 'مد حركتان (صلة صغرى)' };
           }
 
-          if (!rule) return escapeHtml(clusterOut);
-          const isTanwinOnlyRule =
-            (hasTanwin || marks.includes('\u06E2')) &&
-            (rule.cls === 'tj-ghunnah' || rule.cls === 'tj-silent') &&
-            !((base === 'ن' || base === 'م') && hasShadda);
-          if (isTanwinOnlyRule) {
-            const posCls = marks.includes('\u064D')
-              ? ('جحخعغمنيقسشصضى'.includes(base) ? 'tj-tanwin-deep' : 'tj-tanwin-bot')
-              : ('اكلطظأإآٱ'.includes(base) ? 'tj-tanwin-tall' : 'tj-tanwin-top');
-            const silentMod = rule.cls === 'tj-silent' ? ' tj-tanwin-silent' : '';
-            const tafkhimMod = isTafkhimBase ? ' tj-tanwin-tafkhim' : '';
-            // دمج لا التنوينية (سَلَٰسِلًا / وَأَغۡلَٰلًا) في عنصر واحد حتى لا يُقصّ تشبيك لام-ألف
-            let emitText = clusterOut;
-            if (isTrailingTanwinCarrier && nextInWord === 'ا' && base === 'ل') {
-              emitText = clusterOut + nextInWord;
-              skipNextCluster = true;
-            }
-            return `<span class="tj-rule ${rule.cls} tj-tanwin-mark ${posCls}${silentMod}${tafkhimMod}" data-rule="${rule.label}">${escapeHtml(emitText)}</span>`;
+          const isTaqleelYa = base === 'ى' && marks.includes('\u06EA');
+          if (isTaqleelYa) {
+            clusterOut = clusterOut.replace(/\u06EA/g, '');
           }
-          return `<span class="tj-rule ${rule.cls}" data-rule="${rule.label}">${escapeHtml(clusterOut)}</span>`;
+          const taqleelCls = isTaqleelYa
+            ? (nextInWord ? 'warsh-taqleel-ya' : 'warsh-taqleel-ya warsh-taqleel-ya-end')
+            : '';
+
+          if (!applyColors || !rule) {
+            return taqleelCls
+              ? `<span class="${taqleelCls}" title="تقليل / إمالة صغرى (ورش)">${escapeHtml(clusterOut)}</span>`
+              : escapeHtml(clusterOut);
+          }
+
+          const combinedCls = taqleelCls ? `tj-rule ${rule.cls} ${taqleelCls}` : `tj-rule ${rule.cls}`;
+          return `<span class="${combinedCls}" data-rule="${rule.label}">${escapeHtml(clusterOut)}</span>`;
         }).join('');
         if (!waqfTail) return colored;
         const hasTrailingSmallSil = /[\u06E5\u06E6]\u0653?$/.test(coreWord);
@@ -4105,10 +4287,9 @@
           if (state.riwayah === 'warsh') {
             const reciterObj = getActiveReciterObj();
             const wordAudioCfg = getWarshWordAudioConfig(surahNumber);
-            const [warshMap, alquranRes, qcomV4Verses, wordTimingsMap, mp3qTimings] = await Promise.all([
+            const [warshMap, alquranRes, wordTimingsMap, mp3qTimings] = await Promise.all([
               fetchWarshQuranDataset(),
               fetch(`${API_BASE}/surah/${surahNumber}/editions/quran-uthmani,ar.muyassar`),
-              fetchQuranComMushafV4(surahNumber).catch(() => null),
               fetchMp3QuranWordTimings(surahNumber, wordAudioCfg.v4Slug).catch(() => null),
               reciterObj?.type === 'mp3q_timed'
                 ? fetchMp3QuranTimings(surahNumber, reciterObj.readId)
@@ -4128,22 +4309,6 @@
             const [hafsRef, tafsirEdition] = alquranJson.data;
             const warshList = warshMap.get(surahNumber);
             const alignmentMap = alignWarshAyahsToHafs(hafsRef.ayahs, warshList, surahNumber);
-
-            const qcfWordsByHafsAyah = new Map();
-            if (Array.isArray(qcomV4Verses)) {
-              qcomV4Verses.forEach((v, idx) => {
-                const aNum = v.verse_number || (v.verse_key ? parseInt(String(v.verse_key).split(':')[1], 10) : idx + 1);
-                const list = (v.words || []).filter((hw) => hw.char_type_name === 'word' && hw.code_v2);
-                const mapped = list.map((hw, wi) => ({
-                  codeV2: hw.code_v2,
-                  pageNumber: hw.page_number || v.page_number,
-                  textUthmani: hw.text_uthmani || '',
-                  isAyahStart: wi === 0,
-                  isAyahEnd: wi === list.length - 1
-                }));
-                qcfWordsByHafsAyah.set(aNum, mapped);
-              });
-            }
 
             const hafsMetaByNum = new Map();
             hafsRef.ayahs.forEach((ha, i) => {
@@ -4167,18 +4332,14 @@
             state.ayahs = warshList.map((w) => {
               const hafsNums = alignmentMap.get(w.ayahNumber) || [Math.min(hafsRef.ayahs.length, w.ayahNumber)];
               const alignedTafsirs = [];
-              const hafsFlatWords = [];
               for (const hn of hafsNums) {
                 const hm = hafsMetaByNum.get(hn);
                 if (hm && hm.tafsir && !alignedTafsirs.includes(hm.tafsir)) {
                   alignedTafsirs.push(hm.tafsir);
                 }
-                const hwList = qcfWordsByHafsAyah.get(hn);
-                if (hwList) hafsFlatWords.push(...hwList);
               }
               const primaryHafsMeta = hafsMetaByNum.get(hafsNums[0]);
               const warshWords = buildWarshWords(w.cleanText, w.ayahNumber, wordTimingsMap, wordAudioCfg.surahAudioUrl);
-              matchWarshWordsToQcfV4(warshWords, hafsFlatWords);
               const audioData = resolveAyahAudioData(reciterObj, surahNumber, w.ayahNumber, hafsNums, mp3qTimings, '');
 
               return {
@@ -4207,7 +4368,6 @@
 
             renderBasmalah();
             renderAyahs();
-            loadQcfFontsForPages(collectCurrentSurahQcfPages(), getActiveQcfMode());
 
             const targetIdx = Math.max(0, Math.min(state.ayahs.length - 1, targetAyahNumber - 1));
             state.activeAyahIndex = targetIdx;
@@ -4609,7 +4769,6 @@
       }
 
       function renderWarshWordsHtml(wordsList, ayah, isMarked) {
-        const mode = getActiveQcfMode();
         const wordsHtml = (wordsList || [])
           .map((w, idx) => {
             if (w.isSymbol) {
@@ -4617,11 +4776,6 @@
             }
             const segAttr = w.wordSeg ? `data-word-seg="${escapeHtml(`${w.wordSeg.surahUrl}|${w.wordSeg.startSec}|${w.wordSeg.endSec}`)}" title="اضغط لسماع نطق الكلمة برواية ورش"` : '';
             const clickCls = w.wordSeg ? 'qcf-word-clickable' : '';
-
-            if (w.qcfWord && isQcfPageLoaded(w.qcfWord.pageNumber, mode)) {
-              const cls = `${getQcfPageClass(w.qcfWord.pageNumber, mode)} qcf-loaded ${mode === 'v2' ? 'qcf-v2-loaded' : 'qcf-v4-loaded'}`;
-              return `<span class="qcf-word ${clickCls} ${cls}" data-qcf-page="${w.qcfWord.pageNumber}" data-qcf-code="${escapeHtml(w.qcfWord.codeV2)}" ${segAttr}>${w.qcfWord.codeV2}</span>`;
-            }
 
             let nextCluster = '';
             for (let j = idx + 1; j < wordsList.length; j++) {
@@ -4640,7 +4794,7 @@
                 break;
               }
             }
-            const inner = state.tajweedEnabled ? colorizeWarshWordHtml(w.text, nextCluster, prevCluster, prevWordText) : escapeHtml(w.text);
+            const inner = colorizeWarshWordHtml(w.text, nextCluster, prevCluster, prevWordText, state.tajweedEnabled);
             const qcfAttrs = w.qcfWord ? `data-qcf-page="${w.qcfWord.pageNumber}" data-qcf-code="${escapeHtml(w.qcfWord.codeV2)}"` : '';
             return `<span class="qcf-word ${clickCls} qcf-warsh-fallback" ${qcfAttrs} ${segAttr}>${inner}</span>`;
           })
